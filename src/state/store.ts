@@ -21,6 +21,10 @@ interface State {
   noise: number;
   /** How much of the room you hear (reverb), 0 to 1. */
   room: number;
+  /** Bass, 0 to 1; 0.5 is flat. */
+  bass: number;
+  /** Loudness (gentle compression and lift), 0 to 1. */
+  loudness: number;
   theme: Theme;
   toast: string | null;
 
@@ -35,6 +39,8 @@ interface State {
   setVolume(v: number): void;
   setNoise(v: number): void;
   setRoom(v: number): void;
+  setBass(v: number): void;
+  setLoudness(v: number): void;
   setReel(on: boolean): void;
   setTheme(t: Theme): void;
   addAlbum(a: Album): void;
@@ -61,6 +67,8 @@ export const useStore = create<State>((set, get) => ({
   volume: saved.volume ?? 0.85,
   noise: saved.noise ?? 0.6,
   room: saved.room ?? 0.4,
+  bass: saved.bass ?? 0.5,
+  loudness: saved.loudness ?? 0,
   theme: saved.theme ?? 'light',
   toast: null,
 
@@ -140,6 +148,14 @@ export const useStore = create<State>((set, get) => ({
     engine.setRoom(v);
     set({ room: v });
   },
+  setBass(v) {
+    engine.setBass(v);
+    set({ bass: v });
+  },
+  setLoudness(v) {
+    engine.setLoudness(v);
+    set({ loudness: v });
+  },
   setReel: (reel) => set({ reel }),
   setTheme: (theme) => set({ theme }),
 
@@ -153,7 +169,7 @@ export const selectedAlbum = (s: Pick<State, 'albums' | 'selectedId'>) =>
 // Remember listening preferences.
 useStore.subscribe((s) => {
   try {
-    localStorage.setItem('vinyl:prefs', JSON.stringify({ reel: s.reel, spatial: s.spatial, volume: s.volume, noise: s.noise, room: s.room, theme: s.theme }));
+    localStorage.setItem('vinyl:prefs', JSON.stringify({ reel: s.reel, spatial: s.spatial, volume: s.volume, noise: s.noise, room: s.room, bass: s.bass, loudness: s.loudness, theme: s.theme }));
   } catch {
     /* private mode */
   }
@@ -183,3 +199,5 @@ engine.setMode(useStore.getState().spatial);
 engine.setVolume(useStore.getState().volume);
 engine.setNoise(useStore.getState().noise);
 engine.setRoom(useStore.getState().room);
+engine.setBass(useStore.getState().bass);
+engine.setLoudness(useStore.getState().loudness);

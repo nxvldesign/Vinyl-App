@@ -202,7 +202,9 @@ a:hover { text-decoration-color: var(--ink-2); }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* Dock and caption */
-.dock-wrap { position: absolute; bottom: 36px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
+/* z-index: the sound popover must sit above the margin text (the credit line
+   overlaps it on phones and was swallowing touches on the lower sliders). */
+.dock-wrap { position: absolute; z-index: 3; bottom: 36px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
 .caption { position: relative; display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; max-width: 520px; padding-bottom: 7px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 .caption-tag { color: var(--ink); font-weight: 500; }
 .caption-tag.live::before { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--pilot); box-shadow: 0 0 8px var(--pilot); }
@@ -236,19 +238,30 @@ a:hover { text-decoration-color: var(--ink-2); }
 .seg button { flex: 1; height: 28px; border-radius: 6px; font-size: 12px; color: var(--ink-2); transition: background 0.2s, color 0.2s; }
 .seg button:hover { color: var(--ink); }
 .seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), inset 0 0 0 1px var(--surface-line); }
-.slider { display: block; padding: 6px 0 2px; cursor: pointer; }
+.sound-pop { max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.sound-pop::-webkit-scrollbar { display: none; }
+.pop-sub { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--surface-line); color: var(--ink-3); }
+.slider { display: block; padding: 8px 0 0; }
 .slider-head { display: flex; justify-content: space-between; color: var(--ink-2); }
 .slider-head span:last-child { color: var(--ink-3); }
-/* A tall, transparent input (easy to grab) with a thin drawn track. */
-.slider input { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 26px; margin: 0; background: transparent; cursor: pointer; }
-.slider input::-webkit-slider-runnable-track { height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--ink) calc(var(--v) * 100%), var(--surface-line) 0); }
-.slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px var(--surface); transition: transform 0.15s; }
-.slider input:active::-webkit-slider-thumb { transform: scale(1.15); }
-.slider input::-moz-range-track { height: 2px; border-radius: 2px; background: var(--surface-line); }
-.slider input::-moz-range-progress { height: 2px; border-radius: 2px; background: var(--ink); }
-.slider input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--ink); }
-.slider input:focus-visible { outline: none; }
-.slider input:focus-visible::-webkit-slider-thumb { outline: 1.5px solid var(--ink); outline-offset: 3px; }
+.slider-hint { display: block; margin-top: 2px; font-size: 11px; line-height: 1.35; color: var(--ink-3); }
+/* A tall, invisible hit area (easy to grab with a thumb) around a thin drawn track.
+   touch-action: none keeps the browser from turning a drag into a page scroll. */
+.slider-track {
+  position: relative; height: 30px; margin: 0 7px; cursor: pointer; outline: none;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.slider-track::before { content: ''; position: absolute; left: -7px; right: -7px; top: 50%; height: 2px; margin-top: -1px; border-radius: 2px; background: var(--surface-line); }
+.slider-track.centered::after { content: ''; position: absolute; left: 50%; top: 50%; width: 1px; height: 8px; margin: -4px 0 0 -0.5px; background: var(--ink-3); }
+.slider-fill { position: absolute; top: 50%; height: 2px; margin-top: -1px; border-radius: 2px; background: var(--ink); left: calc(var(--a) * 100%); width: calc(var(--w) * 100%); }
+.slider-track:not(.centered) .slider-fill { left: -7px; width: calc(var(--w) * 100% + 7px); }
+.slider-thumb { position: absolute; z-index: 1; top: 50%; left: calc(var(--v) * 100%); width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px var(--surface); transition: transform 0.15s; }
+.slider-track:active .slider-thumb { transform: scale(1.2); }
+.slider-track:focus-visible .slider-thumb { outline: 1.5px solid var(--ink); outline-offset: 3px; }
+@media (pointer: coarse) {
+  .slider-track { height: 36px; }
+  .slider-thumb { width: 18px; height: 18px; margin: -9px 0 0 -9px; }
+}
 
 .tracks { list-style: none; margin: 0 -6px; padding: 0; }
 .track button {

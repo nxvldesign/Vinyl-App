@@ -39,6 +39,9 @@ interface Player {
  * - Each stereo channel plays from its own virtual speaker (an HRTF panner),
  *   so the mix keeps its width while the sound sits in the 3D room.
  */
+/** The bass control's gain in dB, for a value 0..1 (0.5 is flat). */
+export const bassDb = (v: number) => Math.round((v - 0.5) * 20);
+
 class AudioEngine extends EventTarget {
   private players: Player[];
   private a = 0;
@@ -53,6 +56,8 @@ class AudioEngine extends EventTarget {
   private volume = 0.85;
   private noise = 0.6;
   private room = 0.4;
+  private bass = 0.5; // 0.5 is flat; 0 and 1 are a full cut and boost
+  private loudnessAmount = 0;
   private surfaceOn = 0; // 0 lifted, 1 playing, SURFACE_LEAD_IN/SURFACE in the lead-in
   private level = 0;
   private levelData = new Uint8Array(1024);
@@ -89,6 +94,8 @@ class AudioEngine extends EventTarget {
       this.nodes = this.build(this.ctx);
       this.setMode(this.mode);
       this.setVolume(this.volume);
+      this.setBass(this.bass);
+      this.setLoudness(this.loudnessAmount);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
@@ -119,10 +126,20 @@ class AudioEngine extends EventTarget {
     noise.connect(surface).connect(bus);
     noise.start();
 
+    // The listener's tone controls, after everything is mixed:
+    // bass (a low shelf), then loudness (a compressor with make-up gain).
+    const bass = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 140, gain: 0 });
+    const loud = new DynamicsCompressorNode(ctx, { threshold: 0, ratio: 1, knee: 12, attack: 0.012, release: 0.25 });
+    const makeup = ctx.createGain();
+    const toned = ctx.createGain();
+    bus.connect(bass).connect(loud).connect(makeup).connect(toned);
+
     const master = ctx.createGain();
+    // A safety limiter, so a big bass boost never clips.
+    const limiter = new DynamicsCompressorNode(ctx, { threshold: -1, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
-    master.connect(analyser).connect(ctx.destination);
+    master.connect(limiter).connect(analyser).connect(ctx.destination);
 
     const reverb = ctx.createConvolver();
     reverb.buffer = roomImpulse(ctx, 1.4);
@@ -132,8 +149,8 @@ class AudioEngine extends EventTarget {
 
     const spatial = ctx.createGain();
     const stereo = ctx.createGain();
-    bus.connect(stereo).connect(master);
-    bus.connect(spatial);
+    toned.connect(stereo).connect(master);
+    toned.connect(spatial);
     stereo.connect(reverb);
     const split = ctx.createChannelSplitter(2);
     spatial.connect(split);
@@ -150,7 +167,7 @@ class AudioEngine extends EventTarget {
       p.connect(reverb);
       return p;
     });
-    return { bus, surface, master, analyser, wet, spatial, stereo, panners };
+    return { bus, surface, master, analyser, wet, spatial, stereo, panners, bass, loud, makeup };
   }
 
   setMode(mode: SpatialMode) {
@@ -178,6 +195,23 @@ class AudioEngine extends EventTarget {
   setRoom(v: number) {
     this.room = v;
     if (this.nodes && this.ctx) this.nodes.wet.gain.setTargetAtTime(v * ROOM_MAX, this.ctx.currentTime, 0.1);
+  }
+
+  /** Bass, 0..1 with 0.5 flat: a low shelf from -10 dB to +10 dB. */
+  setBass(v: number) {
+    this.bass = v;
+    if (this.nodes && this.ctx) this.nodes.bass.gain.setTargetAtTime(bassDb(v), this.ctx.currentTime, 0.05);
+  }
+
+  /** Loudness, 0..1: evens out quiet and loud passages and lifts the whole, so it sounds fuller. */
+  setLoudness(v: number) {
+    this.loudnessAmount = v;
+    const n = this.nodes;
+    if (!n || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    n.loud.threshold.setTargetAtTime(-28 * v, t, 0.05);
+    n.loud.ratio.setTargetAtTime(1 + 3 * v, t, 0.05);
+    n.makeup.gain.setTargetAtTime(Math.pow(10, (9 * v) / 20), t, 0.05);
   }
 
   private setSurface(level: number, tc: number) {

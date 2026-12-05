@@ -54,9 +54,15 @@ const pose = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): Pose => 
   q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
 });
 const clonePose = (a: Pose): Pose => ({ p: a.p.clone(), q: a.q.clone() });
-const SLEEVE_OFF = pose(3.0, -3.8, 5.6, 0.6, -0.4, 0.3);
-const SLEEVE_HOVER = pose(1.0, 1.95, 0.35, -0.42, 0.12, 0);
-const SLEEVE_EXIT = pose(5.6, 3.6, 0.6, -0.2, -0.7, -0.4);
+// The sleeve comes and goes from the right, above the deck: a straight path
+// that never dips into the plinth or sweeps through the open dust cover.
+const SLEEVE_OFF = pose(7.6, 2.1, 1.0, -0.42, -0.15, 0.05);
+const SLEEVE_HOVER = pose(1.0, 1.85, 0.5, -0.42, 0.12, 0);
+const SLEEVE_EXIT = pose(7.6, 2.5, 1.2, -0.36, -0.25, -0.06);
+// The record leaves the sleeve a beat after the sleeve starts moving away (and
+// arrives a beat before it on the way back), so the two never overlap.
+const CARRY = 0.75;
+const HANDOFF = 0.1;
 const Q_UPRIGHT = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0));
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
@@ -179,11 +185,12 @@ export function Deck() {
     {
       name: 'open lid',
       enter: () => { P.lidOpen = true; },
-      tick: () => P.lid > LID_OPEN * 0.45,
+      // Wait until the cover is all the way up, so the sleeve never meets it mid-swing.
+      tick: () => P.lid > LID_OPEN * 0.92,
     },
     {
       name: 'sleeve in',
-      enter: () => { P.sleeve.visible = true; sleeveSet(SLEEVE_OFF); sleeveTo(SLEEVE_HOVER, 0.7, easeOut); P.rec.mode = 'sleeve'; P.rec.slide = 0; },
+      enter: () => { P.sleeve.visible = true; sleeveSet(SLEEVE_OFF); sleeveTo(SLEEVE_HOVER, 0.8, easeOut); P.rec.mode = 'sleeve'; P.rec.slide = 0; },
       tick: () => sleeveDone(),
     },
     {
@@ -192,19 +199,20 @@ export function Deck() {
     },
     {
       name: 'carry over the spindle',
-      enter: () => { P.rec.from = clonePose(pulled(SLEEVE_HOVER, 1, tmp.pose, tmp.v)); P.rec.mode = 'free'; },
+      // The empty sleeve leaves to the right as the record is carried left and down.
+      enter: () => { P.rec.from = clonePose(pulled(SLEEVE_HOVER, 1, tmp.pose, tmp.v)); P.rec.mode = 'free'; sleeveTo(SLEEVE_EXIT, CARRY, easeInOut); },
       tick: (_, t) => {
-        const e = easeInOut(clamp01(t / 0.75));
+        const e = easeInOut(clamp01((t - HANDOFF) / CARRY));
         P.rec.pos.lerpVectors(P.rec.from.p, ABOVE, e);
         P.rec.pos.y += Math.sin(e * Math.PI) * 0.35;
         P.rec.q.slerpQuaternions(P.rec.from.q, tmp.q.setFromAxisAngle(Y_AXIS, P.angle), e);
-        return t >= 0.75;
+        return t >= CARRY + HANDOFF;
       },
     },
     {
       name: 'let go',
-      // From here gravity takes over; the empty sleeve leaves.
-      enter: () => { P.rec.mode = 'platter'; P.rec.y = DROP_H; P.rec.vy = 0; sleeveTo(SLEEVE_EXIT, 0.7, easeIn); },
+      // From here gravity takes over.
+      enter: () => { P.rec.mode = 'platter'; P.rec.y = DROP_H; P.rec.vy = 0; },
       tick: (_, t) => t > 0.45 && P.rec.y === 0 && Math.abs(P.rec.vy) < 0.02 && Math.abs(P.rec.tilt) < 0.004,
     },
     {
@@ -238,7 +246,9 @@ export function Deck() {
   ];
 
   /* --- And taking it off again ----------------------------------------- */
-  const unloadSteps = (): Step[] => [
+  const unloadSteps = (): Step[] => {
+    let sleeveCalled = false;
+    return [
     {
       name: 'open lid, cue up, power off',
       enter: () => {
@@ -261,31 +271,35 @@ export function Deck() {
       tick: (_, t) => P.spin < 0.6 && t > 0.2,
     },
     {
-      name: 'lift record, sleeve in',
+      name: 'lift record',
       enter: () => {
         P.rec.from = clonePose(recordPoseOnPlatter(tmp.pose));
         P.rec.mode = 'free';
-        P.sleeve.visible = true;
-        sleeveSet(SLEEVE_OFF);
-        sleeveTo(SLEEVE_HOVER, 0.7, easeOut);
       },
       tick: (_, t) => {
         const e = easeInOut(clamp01(t / 0.55));
         P.rec.pos.lerpVectors(P.rec.from.p, ABOVE, e);
         P.rec.q.copy(P.rec.from.q);
-        return t >= 0.55 && sleeveDone();
+        return t >= 0.55;
       },
     },
     {
-      name: 'carry back',
-      enter: () => { P.rec.from = { p: ABOVE.clone(), q: P.rec.q.clone() }; },
+      // The reverse of loading: the record heads back first, and the sleeve
+      // comes in from the right a beat later to meet it.
+      name: 'carry back, sleeve in',
+      enter: () => {
+        P.rec.from = { p: ABOVE.clone(), q: P.rec.q.clone() };
+        P.sleeve.visible = true;
+        sleeveSet(SLEEVE_EXIT);
+      },
       tick: (_, t) => {
-        const e = easeInOut(clamp01(t / 0.7));
+        if (!sleeveCalled && t >= HANDOFF) { sleeveCalled = true; sleeveTo(SLEEVE_HOVER, CARRY, easeInOut); }
+        const e = easeInOut(clamp01(t / CARRY));
         const to = pulled(SLEEVE_HOVER, 1, tmp.pose, tmp.v);
         P.rec.pos.lerpVectors(P.rec.from.p, to.p, e);
         P.rec.pos.y += Math.sin(e * Math.PI) * 0.35;
         P.rec.q.slerpQuaternions(P.rec.from.q, to.q, e);
-        return t >= 0.7;
+        return sleeveCalled && t >= CARRY && sleeveDone();
       },
     },
     {
@@ -296,13 +310,14 @@ export function Deck() {
     {
       name: 'sleeve away',
       enter: () => {
-        sleeveTo(SLEEVE_OFF, 0.6, easeIn);
+        sleeveTo(SLEEVE_EXIT, 0.6, easeIn);
         // Switching albums? Leave the lid open for the next record.
         if (!useStore.getState().selectedId) P.lidOpen = false;
       },
       tick: () => sleeveDone(),
     },
-  ];
+    ];
+  };
 
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 1 / 30);
